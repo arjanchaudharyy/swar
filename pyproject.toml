@@ -1,0 +1,12 @@
+# Tool config only (checks run in CI: .github/workflows/ci.yml). The project is not packaged.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+
+[tool.mypy]
+# The importable frontend package is fully typed and checked in strict mode.
+# pipeline/, tools/ and ops/ are GPU-box scripts (torch, transformers, NeMo) and are not type-checked.
+files = ["frontend"]
+python_version = "3.10"
+strict = true

@@ -9,6 +9,8 @@ ra); -एर participles keep it (गरेर -> garera); व is "b" at the sta
 क्ष -> chhy, ज्ञ -> gy; long and short i/u are the same; a word-final nasal on a vowel
 is dropped (जान्छौँ -> janchhau); आ is "aa" at the start of a word, "a" inside it.
 """
+from __future__ import annotations
+
 import re
 
 CONS = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh",
@@ -37,7 +39,7 @@ SUFFIXES = sorted(["मा", "को", "का", "की", "ले", "लाई"
                    "माथि", "भित्र", "पछि", "अनुसार", "सहित", "मध्ये", "वटा"], key=len, reverse=True)
 
 
-def _word(w, suffix_ok=True):
+def _word(w: str, suffix_ok: bool = True) -> str:
     w = w.replace("\u200d", "").replace("\u200c", "")
     if w in NAMES:
         return NAMES[w]
@@ -52,7 +54,8 @@ def _word(w, suffix_ok=True):
             if w.endswith(suf) and len(stem) >= 2 and stem[-1] != HAL and not (stem[-1] in MAT and len(stem) < 2):
                 return _word(stem) + _word(suf, False)
     w = w.replace("क्ष", "\x01").replace("ज्ञ", "\x02")
-    out, i, n = [], 0, len(w)
+    out: list[str] = []
+    i, n = 0, len(w)
     while i < n:
         c = w[i]
         if c in ("\x01", "\x02") or c in CONS:
@@ -108,7 +111,7 @@ def _word(w, suffix_ok=True):
     return "".join(out)
 
 
-def romanize(text):
+def romanize(text: str) -> str:
     text = text.replace("\u200d", "").replace("\u200c", "")
     parts = re.split(r"([ऀ-ॣ०-ॿ]+)", text.replace("।", ".").replace("॥", "."))
     s = "".join(_word(p) if re.match(r"[ऀ-ॿ]", p) else p for p in parts)

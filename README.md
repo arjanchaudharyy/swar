@@ -1,5 +1,7 @@
 # Swar स्वर: open Nepali voice cloning
 
+[![CI](https://github.com/arjanchaudharyy/swar/actions/workflows/ci.yml/badge.svg)](https://github.com/arjanchaudharyy/swar/actions/workflows/ci.yml)
+
 Swar speaks Nepali the way it is spoken in Nepal. Give it 20 to 30 seconds of one person talking (a WhatsApp voice note is enough) and it speaks in their voice: Nepali, English, and Nepali mixed with English. Built by [Naamche Labs](https://naamchelabs.com/models/swar).
 
 - **Try it in your browser, no setup:** [Swar Playground](https://naamchelabs.com/playground). Nine ready voices, or clone your own from 30 seconds of speech. Free to try, nothing to install.
@@ -48,6 +50,16 @@ Swar rows use the studio voice (AI4Bharat Rasa, CC BY 4.0). With the benchmark's
 - `tools/`, `ops/`: evaluation and training scripts as they were run. `EXPERIMENTS.md`: the full log, including what did not work.
 - `notebooks/`: the Colab cloner. `space_clone/`: the same app as a Hugging Face Space.
 - `docs/paper/arxiv/`: paper sources.
+
+## Checks
+
+The text frontend and the cloner's text helpers are plain Python, so the checks need no GPU, torch or model download. CI runs them on every push and pull request.
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest -q    # tests/
+.venv/bin/mypy         # strict type check of frontend/
+```
 
 ## Model
 

@@ -1,14 +1,16 @@
 """Pronunciation fixes for the TTS input: words the model says wrong, respelled the way it
 says them right (found automatically by tools/mine_hard_words.py: data/pron_fixes.json).
 Applied only to what the model reads, never to reference transcripts."""
+from __future__ import annotations
+
 import json
 import os
 import re
 
-_FIXES = None
+_FIXES: dict[str, str] | None = None
 
 
-def fixes():
+def fixes() -> dict[str, str]:
     global _FIXES
     if _FIXES is None:
         p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "pron_fixes.json")
@@ -16,7 +18,7 @@ def fixes():
     return _FIXES
 
 
-def apply_fixes(text):
+def apply_fixes(text: str) -> str:
     f = fixes()
     if not f:
         return text
@@ -27,7 +29,7 @@ def apply_fixes(text):
 _SUFFIXES = ("मा", "को", "का", "की", "बाट", "ले", "लाई", "सम्म", "तिर", "भित्र", "वासी", "माथि")
 
 
-def _fix_word(w, f):
+def _fix_word(w: str, f: dict[str, str]) -> str:
     if w in f:
         return f[w]
     for suf in _SUFFIXES:
@@ -53,7 +55,7 @@ _NEPAL = [
 ]
 
 
-def nepal_accent(text):
+def nepal_accent(text: str) -> str:
     for pat, rep in _NEPAL:
         text = pat.sub(rep, text)
     return text
@@ -73,13 +75,13 @@ _HOLD_ENDINGS = ("ेर", "एर", "ैन")  # गरेर, मिलेर,
 _CONS = "कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह"
 
 
-def hold_final_schwa(text):
-    def held(w):
+def hold_final_schwa(text: str) -> str:
+    def held(w: str) -> str:
         if len(w) < 2 or w[-1] not in _CONS or w[-2] == "्":
             return w
         return w + "्अ" if w in _HOLD_WORDS or w.endswith(_HOLD_ENDINGS) else w
 
-    def one(m):
+    def one(m: re.Match[str]) -> str:
         w = m.group(0)
         for suf in _SUFFIXES:  # आजको -> आजऽको: the stem keeps its spoken a before a case ending
             if w.endswith(suf) and len(w) > len(suf) + 1:

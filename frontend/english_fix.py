@@ -9,6 +9,8 @@ sounds as typed, 8.1% with this list.
 Do not add a word here without measuring it: the base v4 list hurt base v5 ("honestly" written "onestly" came out
 "wun-estly", "again" written "agen" came out "ay-jun", "design" written "dizine" came out "di-zeen").
   fix_english(text) -> text with listed English words respelled; Devanagari, case of the first letter, punctuation kept"""
+from __future__ import annotations
+
 import re
 
 LEX = {
@@ -27,10 +29,10 @@ LEX = {
 _WORD = re.compile(r"[A-Za-z']+")
 
 
-def fix_english(text, extra=None):
+def fix_english(text: str, extra: dict[str, str] | None = None) -> str:
     lex = {**LEX, **(extra or {})}
 
-    def one(m):
+    def one(m: re.Match[str]) -> str:
         w = m.group(0)
         r = lex.get(w.lower())
         if not r:
