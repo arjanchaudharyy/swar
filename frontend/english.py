@@ -12,9 +12,13 @@ had barely seen and came out garbled. Order of lookup:
      (English t/d -> ट/ड, v -> भ, z -> ज, sh -> स, "a" in cat -> ्या: laptop -> ल्यापटप)
   4. otherwise: romanized Nepali rules (pathaunu -> पठाउनु)
 """
+from __future__ import annotations
+
 import gzip
 import os
 import re
+from collections.abc import Iterator
+from typing import Any
 
 LOAN = {
     "battery": "ब्याट्री", "laptop": "ल्यापटप", "charger": "चार्जर", "mobile": "मोबाइल", "phone": "फोन",
@@ -57,11 +61,13 @@ _G_VOW = {"ax": ("अ", ""), "aa": ("आ", "ा"), "i": ("इ", "ि"), "u": ("�
           "ew": ("एउ", "ेउ"), "ow": ("ओउ", "ोउ")}
 
 
-def google_phones_to_devanagari(phones):
+def google_phones_to_devanagari(phones: str) -> str:
     """'m aa r . k e tx' -> मार्केट. Consonants with no vowel before the next consonant take a halanta; a
     word-final bare consonant does not (Nepali spelling drops it anyway)."""
     toks = phones.split()
-    out, prev_cons, boundary, last = [], False, False, None
+    out: list[str] = []
+    prev_cons, boundary = False, False
+    last: str | None = None
     for i, t in enumerate(toks):
         if t == ".":
             boundary = True
@@ -83,8 +89,9 @@ def google_phones_to_devanagari(phones):
     return "".join(out)
 
 
-def _load_tables():
-    loan, google = {}, {}
+def _load_tables() -> tuple[dict[str, str], dict[str, str]]:
+    loan: dict[str, str] = {}
+    google: dict[str, str] = {}
     p = os.path.join(_ROOT, "data", "loanwords.tsv")
     if os.path.exists(p):
         for line in open(p, encoding="utf-8"):
@@ -113,19 +120,19 @@ VOW = {"AA": ("आ", "ा"), "AE": ("ए", "्या"), "AH": ("अ", ""), "AO"
        "IY": ("ई", "ी"), "OW": ("ओ", "ो"), "OY": ("ओइ", "ोइ"), "UH": ("उ", "ु"), "UW": ("ऊ", "ु")}
 HAL = "्"
 
-_CMU = None
-_FREQ = None
+_CMU: dict[str, list[str]] | None = None
+_FREQ: dict[str, int] | None = None
 # alternatives per ARPAbet sound, as (independent, matra) or consonant letters; first = default
-ALT_V = {"AA": [("आ", "ा"), ("अ", "")], "AH": [("अ", ""), ("ए", "े"), ("आ", "ा"), ("इ", "ि"), ("उ", "ु")],
+ALT_V: dict[str, list[tuple[str, str]]] = {"AA": [("आ", "ा"), ("अ", "")], "AH": [("अ", ""), ("ए", "े"), ("आ", "ा"), ("इ", "ि"), ("उ", "ु")],
          "IH": [("इ", "ि"), ("ए", "े"), ("ई", "ी")],
          "IY": [("ई", "ी"), ("इ", "ि")], "UW": [("ऊ", "ु"), ("ऊ", "ू")], "AO": [("अ", ""), ("ओ", "ो"), ("आ", "ा")],
          "ER": [("अर", "र")], "AE": [("ए", "्या"), ("ए", "े"), ("ऐ", "ै"), ("आ", "ा")], "EY": [("ए", "े")], "EH": [("ए", "े")],
          "OW": [("ओ", "ो")], "UH": [("उ", "ु")], "AY": [("आइ", "ाइ")], "AW": [("आउ", "ाउ")], "OY": [("ओइ", "ोइ")]}
-ALT_C = {"T": ["ट", "त"], "D": ["ड", "द"], "SH": ["स", "श"], "V": ["भ", "व"], "NG": ["ङ", "ङ्ग"], "Z": ["ज"],
+ALT_C: dict[str, list[str]] = {"T": ["ट", "त"], "D": ["ड", "द"], "SH": ["स", "श"], "V": ["भ", "व"], "NG": ["ङ", "ङ्ग"], "Z": ["ज"],
          "Y": ["य", "\x03"]}  # \x03: consonant + ि + य, no halanta (genius -> जिनियस)
 
 
-def _freq():
+def _freq() -> dict[str, int]:
     global _FREQ
     if _FREQ is None:
         _FREQ = {}
@@ -138,10 +145,11 @@ def _freq():
     return _FREQ
 
 
-def candidates(phones, cap=2048):
+def candidates(phones: list[str], cap: int = 2048) -> Iterator[str]:
     """All plausible Devanagari spellings of an ARPAbet sequence (Nepali conventions)."""
     import itertools
-    slots = []
+    # each slot: (kind "V"/"C", phone, alternatives); vowel alternatives are (independent, matra) pairs
+    slots: list[tuple[str, str, list[Any]]] = []
     stress = [re.sub(r"\D", "", p) for p in phones]
     phones = [re.sub(r"\d", "", p) for p in phones]
     for i, ph in enumerate(phones):
@@ -163,7 +171,8 @@ def candidates(phones, cap=2048):
     if sizes > cap:  # too ambiguous: only vowels vary
         slots = [(t, ph, a if t == "V" else a[:1]) for t, ph, a in slots]
     for combo in itertools.product(*[s[2] for s in slots]):
-        out, prev_cons = [], False
+        out: list[str] = []
+        prev_cons = False
         for idx, ((t, ph, _), choice) in enumerate(zip(slots, combo)):
             if t == "V":
                 ind, mat = choice
@@ -180,10 +189,10 @@ def candidates(phones, cap=2048):
         yield "".join(out)
 
 
-_NATIVE = None
+_NATIVE: set[str] | None = None
 
 
-def _native():
+def _native() -> set[str]:
     """Devanagari words of Google's Nepali lexicon: the frequency picker must not turn an English word into a
     Nepali word or name (awesome -> असम 'Assam', shirt -> शर्त 'condition')."""
     global _NATIVE
@@ -198,10 +207,11 @@ def _native():
     return _NATIVE
 
 
-def best_spelling(phones):
+def best_spelling(phones: list[str]) -> str:
     f, nat = _freq(), _native()
     default = arpabet_to_devanagari(phones)
-    best, n = None, 4  # needs >= 5 uses to beat the default mapping
+    best: str | None = None
+    n = 4  # needs >= 5 uses to beat the default mapping
     for c in candidates(phones):
         k = f.get(c, 0)
         if k > n and (c not in nat or c == default):
@@ -209,7 +219,7 @@ def best_spelling(phones):
     return best or arpabet_to_devanagari(phones)
 
 
-def _cmu():
+def _cmu() -> dict[str, list[str]]:
     global _CMU
     if _CMU is None:
         _CMU = {}
@@ -233,7 +243,7 @@ ONSETS = {("P", "L"), ("P", "R"), ("B", "L"), ("B", "R"), ("T", "R"), ("D", "R")
           ("S", "K", "R"), ("S", "K", "W")}
 
 
-def joins(phones):
+def joins(phones: list[str]) -> list[bool]:
     """For each consonant, whether it is written with a halanta before the next consonant."""
     ph = [re.sub(r"\d", "", p) for p in phones]
     isv = [p in VOW for p in ph]
@@ -266,10 +276,11 @@ def joins(phones):
     return hal
 
 
-def arpabet_to_devanagari(phones):
+def arpabet_to_devanagari(phones: list[str]) -> str:
     hal = joins(phones)
     phones = [re.sub(r"\d", "", p) for p in phones]
-    out, prev_cons, prev_i = [], False, -1
+    out: list[str] = []
+    prev_cons, prev_i = False, -1
     for i, ph in enumerate(phones):
         if ph in VOW:
             # "o" before r is said ओ in Nepal English (more मोर, four फोर, before बिफोर, morning मोर्निङ); as अ it read
@@ -298,8 +309,10 @@ _ROM_V = [("aa", "आ", "ा"), ("ai", "ऐ", "ै"), ("ee", "ई", "ी"), ("oo
           ("i", "इ", "ि"), ("u", "उ", "ु"), ("e", "ए", "े"), ("o", "ओ", "ो")]
 
 
-def romanized_to_devanagari(w):
-    w, out, i, prev_cons = w.lower(), [], 0, False
+def romanized_to_devanagari(w: str) -> str:
+    w = w.lower()
+    out: list[str] = []
+    i, prev_cons = 0, False
     while i < len(w):
         for r, d in _ROM_C:
             if w.startswith(r, i):
@@ -319,10 +332,10 @@ def romanized_to_devanagari(w):
     return "".join(out)
 
 
-_TABLES = None
+_TABLES: tuple[dict[str, str], dict[str, str]] | None = None
 
 
-def _keep_sh(out, phones):
+def _keep_sh(out: str, phones: list[str]) -> str:
     """English "sh" as श. Nepali writers (and our tables) spell it स (show -> सो, shopping -> सपिङ), and the model
     then says "so" (user, 2026-10-23: full English sounds broken). The S/SH phones and the स/श letters are matched in
     order; only when the counts agree, so a spelling that does not follow the phones is left alone."""
@@ -342,7 +355,7 @@ def _keep_sh(out, phones):
     return "".join(chars)
 
 
-def _plural_s(out, phones):
+def _plural_s(out: str, phones: list[str]) -> str:
     """Final "z" after a consonant (years, things, others, needs) is said "s" in Nepal English: यिर्ज -> इयर्स style.
     After a vowel it stays ज (days डेज, news न्युज)."""
     p = [re.sub(r"\d", "", x) for x in phones]
@@ -351,7 +364,7 @@ def _plural_s(out, phones):
     return out
 
 
-def _endings(out, w, phones):
+def _endings(out: str, w: str, phones: list[str]) -> str:
     """-ed after t/d and -es after a hissing sound keep their vowel the way Nepal English says it: needed नीडेड (was
     नीडड), decided डिसाइडेड, changes चेन्जेज (was चेन्जज), places प्लेसेज. The reduced vowel (AH0/IH0) has no
     letter of its own in the default mapping, so the ending came out as a bare cluster."""
@@ -373,7 +386,7 @@ _JOIN = {("K", "S"): ("क", "स"), ("K", "SH"): ("क", "श"), ("K", "T"): ("
          ("P", "T"): ("प", "ट"), ("F", "T"): ("फ", "ट")}
 
 
-def _join_clusters(out, phones):
+def _join_clusters(out: str, phones: list[str]) -> str:
     """Table spellings that split a cluster the phones say has no vowel (सेकशन, पिकचर्स, टेकसास) get the halanta:
     सेक्शन, पिक्चर्स, टेक्सास. Only where the two sounds are adjacent in CMUdict, so फोकस (fo-kus) is untouched."""
     p = [re.sub(r"\d", "", x) for x in phones]
@@ -384,13 +397,13 @@ def _join_clusters(out, phones):
     return out
 
 
-def word_to_devanagari(w):
+def word_to_devanagari(w: str) -> str:
     r = _word_to_devanagari(w)
     ph = _cmu().get(w.lower())
     return _join_clusters(_endings(_plural_s(_keep_sh(r, ph), ph), w, ph), ph) if ph else r
 
 
-def _word_to_devanagari(w):
+def _word_to_devanagari(w: str) -> str:
     global _TABLES
     if _TABLES is None:
         _TABLES = _load_tables()
@@ -417,7 +430,7 @@ def _word_to_devanagari(w):
     return romanized_to_devanagari(low)
 
 
-def english_to_devanagari(text):
+def english_to_devanagari(text: str) -> str:
     return re.sub(r"[A-Za-z]+(?:'[A-Za-z]+)?", lambda m: word_to_devanagari(m.group(0)), text)
 
 

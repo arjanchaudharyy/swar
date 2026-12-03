@@ -6,8 +6,11 @@ ordinals, dates (BS and AD), times, fractions, ranges, negatives, phone
 numbers, currency (amount spoken first), units, abbreviations, URLs/emails,
 and zero-width characters. This layer is where most Nepali TTS fails.
 """
+from __future__ import annotations
+
 import re
 import unicodedata
+from collections.abc import Iterator
 
 _DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿"), None)
@@ -114,13 +117,13 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _URL_RE = re.compile(r"(?:https?://)?(?:www\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?:/[^\s]*)?")
 
 
-def _digits_one_by_one(m):
+def _digits_one_by_one(m: re.Match[str]) -> str:
     s = m.group(0)
     prefix = "प्लस " if s.startswith("+") else ""
     return " " + prefix + " ".join(SMALL[int(d)] for d in s if d.isdigit()) + " "
 
 
-def _speak_url(m):
+def _speak_url(m: re.Match[str]) -> str:
     s = re.sub(r"^https?://", "", m.group(0))
     out = []
     for part in re.split(r"([./@:_-])", s):
@@ -133,8 +136,8 @@ def _speak_url(m):
     return " " + " ".join(p for p in out if p) + " "
 
 
-def _date(y, m, d, tail):
-    y, m, d = int(y), int(m), int(d)
+def _date(ys: str, ms: str, ds: str, tail: str | None) -> str | None:
+    y, m, d = int(ys), int(ms), int(ds)
     if not (1 <= m <= 12 and 1 <= d <= 32):
         return None
     if y >= 2050:  # Bikram Sambat (current BS year is ~2083)
@@ -142,14 +145,14 @@ def _date(y, m, d, tail):
     return f" सन् {y} {_MONTHS_AD[m]} {d} "
 
 
-def _time(m):
+def _time(m: re.Match[str]) -> str:
     h, mi = int(m.group(1)), int(m.group(2))
     if h > 24 or mi > 59:
         return m.group(0)
     return f" {h} बजे " if mi == 0 else f" {h} बजेर {mi} मिनेट "
 
 
-def _fraction(m):
+def _fraction(m: re.Match[str]) -> str:
     a, b = int(m.group(1)), int(m.group(2))
     if b == 0:
         return m.group(0)
@@ -157,7 +160,7 @@ def _fraction(m):
 
 
 def _replace_numbers(text: str) -> str:
-    def repl(m):
+    def repl(m: re.Match[str]) -> str:
         tok = m.group(0)
         return " " + (_decimal_to_words(tok) if "." in tok else number_to_words(int(tok))) + " "
     return re.sub(r"\d+(?:\.\d+)?|(?<![\dA-Za-z])\.\d+", repl, text)
@@ -184,7 +187,7 @@ def normalize(text: str, english: bool = True, nepal: bool = False) -> str:
     text = re.sub(rf"(\d+)\s?(?:ला|लो|रा|रो|थो|औँ|औं|ौँ|ौं|st|nd|rd|th)(?![A-Za-z{_DEV}])",
                   lambda m: f" {ordinal_to_words(int(m.group(1)))} ", text)
     for pat, name in _CURRENCY_AMOUNT:
-        text = pat.sub(lambda m, name=name: f" {m.group(1)} {name} ", text)
+        text = pat.sub(r" \1 " + name + " ", text)  # name is plain Devanagari: no escapes in the template
     for pat, name in _CURRENCY_BARE:
         text = pat.sub(f" {name} ", text)
     text = _UNITS_RE.sub(lambda m: f" {m.group(1)} {_UNITS[m.group(2)]} ", text)
@@ -207,7 +210,7 @@ def normalize(text: str, english: bool = True, nepal: bool = False) -> str:
 _LATIN_RUN = re.compile(r"[A-Za-z][A-Za-z'’\-]*")
 
 
-def split_codeswitch(text: str):
+def split_codeswitch(text: str) -> Iterator[tuple[str, bool]]:
     """Yield (segment, is_latin) tuples splitting Nepali vs embedded English."""
     idx = 0
     for m in _LATIN_RUN.finditer(text):

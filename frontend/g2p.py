@@ -10,11 +10,19 @@ Sources: Khatiwada 2009 (JIPA), nepalilanguage.org, Wikipedia Nepali phonology.
 
 Rule accuracy (lexicon bypassed) is measured by pipeline/eval_g2p.py.
 """
+from __future__ import annotations
+
 import os
 import re
 import unicodedata
+from collections.abc import Callable, Iterable, Iterator
+from typing import Any, Union
 
 from .normalize import normalize
+
+# A template item is a fixed phoneme string or a decision point
+# [kind, char_index, options, default] (see the learned decision layer below).
+Item = Union[str, list[Any]]
 
 # Consonant -> base phoneme (inherent schwa added separately)
 CONSONANTS = {
@@ -70,8 +78,8 @@ _LEXICON_PATH = os.path.join(_ROOT, "data", "lexicons", "google", "lexicon.tsv")
 _MODEL_PATH = os.path.join(_ROOT, "data", "g2p_model.json.gz")
 
 
-def google_to_tokens(phones: str):
-    out = []
+def google_to_tokens(phones: str) -> list[str]:
+    out: list[str] = []
     for t in phones.split():
         if t == ".":
             continue
@@ -82,8 +90,8 @@ def google_to_tokens(phones: str):
     return out
 
 
-def _load_lexicon(path=_LEXICON_PATH):
-    lex = {}
+def _load_lexicon(path: str = _LEXICON_PATH) -> dict[str, list[str]]:
+    lex: dict[str, list[str]] = {}
     if not os.path.exists(path):
         return lex
     for line in open(path, encoding="utf-8"):
@@ -101,12 +109,12 @@ def _load_lexicon(path=_LEXICON_PATH):
 _NEURAL_OOV_PATH = os.path.join(_ROOT, "data", "lexicons", "neural_oov.tsv")
 
 
-def _load_token_tsv(path):
+def _load_token_tsv(path: str) -> dict[str, list[str]]:
     """word<TAB>space-separated tokens (written by pipeline/train_neural_g2p.py
     only when the neural G2P beats the vote model on held-out words)."""
     if not os.path.exists(path):
         return {}
-    out = {}
+    out: dict[str, list[str]] = {}
     for line in open(path, encoding="utf-8"):
         if "\t" in line:
             word, toks = line.rstrip("\n").split("\t", 1)
@@ -116,11 +124,11 @@ def _load_token_tsv(path):
 
 
 # Priority: hand overrides > Google lexicon > neural OOV pronunciations.
-MANUAL_OVERRIDES = {}
+MANUAL_OVERRIDES: dict[str, list[str]] = {}
 LEXICON = {**_load_token_tsv(_NEURAL_OOV_PATH), **_load_lexicon(), **MANUAL_OVERRIDES}
 
 
-def _phonemize_word(word: str, use_lexicon: bool = True):
+def _phonemize_word(word: str, use_lexicon: bool = True) -> list[str]:
     norm_word = unicodedata.normalize("NFC", word)
     if use_lexicon and norm_word in LEXICON:
         return list(LEXICON[norm_word])
@@ -154,7 +162,7 @@ SUFFIXES = sorted(["हरूलाई", "हरूको", "हरूले", "
                    "को", "का", "की", "मा", "ले", "नै"], key=len, reverse=True)
 
 
-def _split_suffix(word, lexicon=None):
+def _split_suffix(word: str, lexicon: dict[str, list[str]] | None = None) -> tuple[str, str] | None:
     """Split off a suffix when the stem ends in a bare consonant (its final
     schwa is at stake) or when the stem is a known lexicon word (so inflected
     forms like खानामा reuse the gold pronunciation of खाना)."""
@@ -175,12 +183,12 @@ _GEMINATE = {("त", "व"), ("म", "र"), ("द", "य"), ("श", "व"), ("�
 _SIGNS = set(MATRAS) | {HALANTA, ANUSVARA, CHANDRABINDU, VISARGA, NUKTA}
 
 
-def _compound_split(word, min_len=2):
+def _compound_split(word: str, min_len: int = 2) -> tuple[str, str] | None:
     """Split an out-of-lexicon word into two lexicon words at an akshara
     boundary (शोभबहादुर -> शोभ + बहादुर), preferring the most balanced split.
     On held-out words this lifts accuracy from 54% to 84% where it applies;
     compounds and names are the largest rule-error class."""
-    best = None
+    best: tuple[int, str, str] | None = None
     for k in range(min_len, len(word) - min_len + 1):
         if word[k] in _SIGNS or word[k - 1] == HALANTA:
             continue
@@ -189,10 +197,10 @@ def _compound_split(word, min_len=2):
             score = min(len(a), len(b))
             if best is None or score > best[0]:
                 best = (score, a, b)
-    return best[1:] if best else None
+    return (best[1], best[2]) if best else None
 
 
-def _base_phoneme(ch, chars, i, j, out):
+def _base_phoneme(ch: str, chars: list[str], i: int, j: int, out: object) -> str:
     """Context-dependent consonant realizations, derived from Google's lexicon:
     व is /w/ as a conjunct's second member (स्वर) or before ा after a vowel or
     word-initially (वास्तव, सवारी); /b/ elsewhere (विद्यालय, धन्यवाद).
@@ -207,7 +215,7 @@ def _base_phoneme(ch, chars, i, j, out):
     return CONSONANTS[ch]
 
 
-def _delete_final_schwa(out, chars):
+def _delete_final_schwa(out: list[str], chars: list[str]) -> None:
     """Drop the word-final inherent schwa (घर -> ghar, नेपाल -> nepaal) except
     when it is the only vowel (छ -> cha), after a written conjunct
     (गर्छ -> garcha), or after छ / य / ह (समय -> samaya). Loanword final
@@ -243,15 +251,17 @@ _EN_LETTERS = {"a": "a", "b": "b", "c": "k", "d": "D", "e": "e", "f": "ph", "g":
                "v": "bh", "w": "w", "x": "k s", "y": "y", "z": "j"}
 
 
-def _spell(word: str):
+def _spell(word: str) -> list[str]:
     return " ".join(_LETTER_NAMES[c] for c in word.upper() if c in _LETTER_NAMES).split()
 
 
-def _english_fallback(word: str):
+def _english_fallback(word: str) -> list[str]:
     """Rough Nepali-accented reading of an English word not in the lexicon,
     so it is never silently dropped. Production could swap in a dictionary
     G2P (e.g. g2p_en/CMUdict mapped to this phone set)."""
-    w, out, i = word.lower(), [], 0
+    w = word.lower()
+    out: list[str] = []
+    i = 0
     while i < len(w):
         for dg, ph in _EN_DIGRAPHS:
             if w.startswith(dg, i):
@@ -272,7 +282,7 @@ _LATIN = "A-Za-z\u00C0-\u024F"
 _SCRIPT_RUN = re.compile(rf"[{_LATIN}'’]+|[^{_LATIN}'’]+")
 
 
-def _latin_word(word: str):
+def _latin_word(word: str) -> list[str]:
     """Short or vowel-less all-caps words are spelled (AI, OK, BBC); other
     words use the lexicon (Google has ~5.6k Latin entries) or the fallback."""
     letters = "".join(c for c in unicodedata.normalize("NFKD", word)
@@ -287,13 +297,14 @@ def _latin_word(word: str):
     return _english_fallback(letters)
 
 
-def g2p(text: str):
+def g2p(text: str) -> list[str]:
     """Phonemize raw or normalized text (normalize is idempotent and applied
     here, so digits/symbols are never silently dropped). '|' marks word
     boundaries; ',' and '.' are short/long pause tokens from punctuation."""
-    tokens = []
+    tokens: list[str] = []
     for raw in normalize(text).split():
-        word, pause = raw, None
+        word = raw
+        pause: str | None = None
         while word:
             if word[-1] in _PAUSE_LONG or word[-1] in _PAUSE_SHORT:
                 pause = "." if word[-1] in _PAUSE_LONG or pause == "." else ","
@@ -335,7 +346,7 @@ _F5_SPECIAL = {"|": " ", ",": ", ", ".": ". "}
 F5_SYMBOLS = {tok: chr(0xE000 + i) for i, tok in enumerate(PHONEME_INVENTORY)}
 
 
-def encode_for_f5(tokens):
+def encode_for_f5(tokens: Iterable[str]) -> str:
     return "".join(_F5_SPECIAL.get(t) or F5_SYMBOLS[t] for t in tokens).strip()
 
 
@@ -350,14 +361,15 @@ _RESPELL_MATRA = {"a": "", "aa": "ा", "i": "ि", "u": "ु", "e": "े", "ai"
 _RESPELL_SPECIAL = {"|": " ", ",": ", ", ".": "। "}
 
 
-def respell(tokens):
+def respell(tokens: list[str]) -> str:
     # Google's lexicon doubles the first consonant of every medial cluster
     # (राम्रो -> raam.mro, पत्र -> pat.tra); that is predictable from the
     # spelling, so it is not written out (राम्म्रो would read as a long m).
     tokens = [t for i, t in enumerate(tokens)
               if not (i + 2 < len(tokens) and t in _RESPELL_CONS and tokens[i + 2] in _RESPELL_CONS
                       and tokens[i + 1] in (t, *[a for a, u in _UNASPIRATED.items() if u == t]))]
-    out, bare = [], False  # bare: last symbol is a consonant still owed a vowel or halanta
+    out: list[str] = []
+    bare = False  # bare: last symbol is a consonant still owed a vowel or halanta
     for t in tokens:
         if t in _RESPELL_SPECIAL or t not in PHONEME_INVENTORY:
             out.append(("्" if bare else "") + _RESPELL_SPECIAL.get(t, " "))
@@ -393,7 +405,7 @@ CONTEXT_ORDERS = [(3, 3), (2, 3), (3, 2), (2, 2), (1, 3), (3, 1), (1, 2), (2, 1)
                   (1, 1), (0, 2), (2, 0), (0, 1), (1, 0), (0, 0)]
 
 
-def _load_model(path=_MODEL_PATH):
+def _load_model(path: str = _MODEL_PATH) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Returns (decisions, params, selector). decisions maps context key ->
     label (first-hit mode) or -> {label: count} (vote mode); selector holds
     compound-vs-rules statistics (see _choose_compound)."""
@@ -410,7 +422,7 @@ def _load_model(path=_MODEL_PATH):
 MODEL, MODEL_PARAMS, SELECTOR = _load_model()
 
 
-def _rule_parts(word):
+def _rule_parts(word: str) -> list[tuple[list[Item], list[str]]]:
     """Templates of the rule path (_phonemize_word with use_lexicon=False)."""
     sp = _split_suffix(word, None)
     if sp:
@@ -418,12 +430,12 @@ def _rule_parts(word):
     return [_rule_template(word)]
 
 
-def rules_confidence(word, target, max_combos=4096):
+def rules_confidence(word: str, target: list[str], max_combos: int = 4096) -> str:
     """How sure the learned rules are where they disagree with `target`:
     'U' if no decision combination yields it, else a bucket of the weakest
     vote share among the decisions that would have to flip."""
     parts = _rule_parts(word)
-    decs = []
+    decs: list[tuple[list[str], str, dict[str, float]]] = []
     for items, chars in parts:
         for it in items:
             if isinstance(it, str):
@@ -433,7 +445,7 @@ def rules_confidence(word, target, max_combos=4096):
             sc = {o: sc.get(o, 0.0) for o in it[2]}
             tot = sum(sc.values())
             share = {o: (v / tot if tot else (1.0 if o == it[3] else 0.0)) for o, v in sc.items()}
-            pick = max(share, key=share.get) if tot else it[3]
+            pick = max(share, key=lambda o: share[o]) if tot else it[3]
             decs.append((it[2], pick, share))
     n = 1
     for opts, _, _ in decs:
@@ -441,9 +453,10 @@ def rules_confidence(word, target, max_combos=4096):
     if n > max_combos:
         return "U"
     import itertools
-    best = None
+    best: list[float] | None = None
     for combo in itertools.product(*[d[0] for d in decs]):
-        out, k = [], 0
+        out: list[str] = []
+        k = 0
         for items, _ in parts:
             m = sum(1 for it in items if not isinstance(it, str))
             out += _realize(items, list(combo[k:k + m]))
@@ -458,7 +471,8 @@ def rules_confidence(word, target, max_combos=4096):
     return "c" + str(sum(weakest >= t for t in (0.6, 0.8, 0.95)))
 
 
-def selector_keys(parts, comp, rules, conf="*", tag=""):
+def selector_keys(parts: tuple[str, str], comp: list[str], rules: list[str], conf: str = "*",
+                  tag: str = "") -> list[str]:
     a, b = parts
     d = max(-2, min(2, comp.count(SCHWA) - rules.count(SCHWA)))
     short = min(4, len(a), len(b))  # spurious splits have a tiny piece: छु+टेन, नि+काल
@@ -468,12 +482,12 @@ def selector_keys(parts, comp, rules, conf="*", tag=""):
     return [tag + k for k in keys]
 
 
-def compound_candidate(parts):
+def compound_candidate(parts: tuple[str, str]) -> list[str]:
     a, b = parts
     return list(LEXICON[a]) + (list(LEXICON[b]) if b in LEXICON else _phonemize_word(b, use_lexicon=False))
 
 
-def _choose_compound(parts, word, tag=""):
+def _choose_compound(parts: tuple[str, str], word: str, tag: str = "") -> list[str]:
     """Compound split vs learned rules. On held-out compounds the split alone is
     right 85%, rules 83%, at least one 94%; a cross-fitted selector keyed on the
     schwa difference and the junction letters picks between them."""
@@ -497,13 +511,13 @@ def _choose_compound(parts, word, tag=""):
     return fallback or rules
 
 
-def _after(chars, i, seq):
+def _after(chars: list[str], i: int, seq: str) -> bool:
     return "".join(chars[max(0, i - len(seq)):i]) == seq
 
 
 # Consonants the lexicon sometimes realizes differently: (applies?, kind, alternate).
 # English loans use dental t/d (कार्ड -> kaard); द्ध is often just dh; final ङ्ग is ng.
-_ALTERNATES = {
+_ALTERNATES: dict[str, tuple[Callable[[list[str], int], bool], str, str]] = {
     "ट": (lambda c, i: True, "dent", "t"),
     "ड": (lambda c, i: True, "dent", "d"),
     "द": (lambda c, i: c[i + 1:i + 3] == [HALANTA, "ध"], "dd", ""),
@@ -511,7 +525,7 @@ _ALTERNATES = {
 }
 
 
-def _nasal_item(chars, j):
+def _nasal_item(chars: list[str], j: int) -> Item:
     """ं ँ ः after a vowel. Visarga is silent in 70/74 lexicon words, sometimes
     doubles the next consonant (दुःख); final ं is sometimes 'm' (एवं -> ebam)."""
     nxt = chars[j + 1] if j + 1 < len(chars) else ""
@@ -527,18 +541,19 @@ def _nasal_item(chars, j):
     return NASAL
 
 
-def _rule_template(norm_word):
+def _rule_template(norm_word: str) -> tuple[list[Item], list[str]]:
     w = norm_word
     jna = {m.start() + 2 for m in re.finditer("ज्ञ", w)}  # index of य after the rewrite
     for src, dst in _CONJUNCT_REWRITES:
         w = w.replace(src, dst)
     chars = list(w)
-    n, items, i = len(chars), [], 0
+    items: list[Item] = []
+    n, i = len(chars), 0
     while i < n:
         ch = chars[i]
         if ch in CONSONANTS:
             j = i + 1
-            ph = None
+            ph: str | None = None
             k = len(items)  # a doubled consonant goes before it: d dh, not dh d
             if j < n and chars[j] == NUKTA:
                 ph = NUKTA_MAP.get(ch, CONSONANTS[ch])
@@ -609,8 +624,9 @@ def _rule_template(norm_word):
     return items, chars
 
 
-def _realize(items, choices):
-    out, k = [], 0
+def _realize(items: list[Item], choices: list[str] | None) -> list[str]:
+    out: list[str] = []
+    k = 0
     for it in items:
         if isinstance(it, str):
             out.append(it)
@@ -621,7 +637,7 @@ def _realize(items, choices):
     return out
 
 
-def context_keys(kind, chars, pos):
+def context_keys(kind: str, chars: list[str], pos: int) -> Iterator[str]:
     """Context keys from widest to narrowest. Every key carries whether the
     decision is word-final (F) or medial (M), so narrow backoff contexts still
     know the single most important fact for schwa decisions."""
@@ -632,15 +648,15 @@ def context_keys(kind, chars, pos):
         yield f"{kind}{where}|{left}|{right}|{s[max(0, p - left):p]}|{s[p]}|{s[p + 1:p + 1 + right]}"
 
 
-def _vote(keys, model, alpha, smooth):
+def _vote(keys: Iterable[str], model: dict[str, Any], alpha: float, smooth: float) -> str | None:
     """Combine all matching contexts: each votes its label distribution,
     weighted by alpha**rank (wider contexts first) and by count reliability."""
     scores = _vote_scores(keys, model, alpha, smooth)
-    return max(scores, key=scores.get) if scores else None
+    return max(scores, key=lambda label: scores[label]) if scores else None
 
 
-def _vote_scores(keys, model, alpha, smooth):
-    scores = {}
+def _vote_scores(keys: Iterable[str], model: dict[str, Any], alpha: float, smooth: float) -> dict[str, float]:
+    scores: dict[str, float] = {}
     for rank, key in enumerate(keys):
         dist = model.get(key)
         if not dist:
@@ -652,11 +668,12 @@ def _vote_scores(keys, model, alpha, smooth):
     return scores
 
 
-def _decide(items, chars, model=None, params=None):
+def _decide(items: list[Item], chars: list[str], model: dict[str, Any] | None = None,
+            params: dict[str, Any] | None = None) -> list[str]:
     model = MODEL if model is None else model
     params = MODEL_PARAMS if params is None else params
     vote = params.get("mode") == "vote"
-    choices = []
+    choices: list[str] = []
     for it in items:
         if isinstance(it, str):
             continue

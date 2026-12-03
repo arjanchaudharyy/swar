@@ -22,3 +22,6 @@ samples/en/
 samples/vote8/
 docs/paper/arxiv/*.aux
 docs/paper/arxiv/*.log
+.venv/
+.mypy_cache/
+.pytest_cache/

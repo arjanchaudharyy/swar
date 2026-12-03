@@ -1,0 +1,3 @@
+# Light dev/CI dependencies: the frontend tests need no torch, GPU or model download.
+pytest>=8
+mypy>=1.10
